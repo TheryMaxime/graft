@@ -14,16 +14,35 @@ permissions:
   contents: read
 
 jobs:
-  # Decides whether the integration tests are needed: only a pull request can skip them.
+  # Decides what is needed. On a pull request, whether the integration tests are. On a push to main,
+  # whether anything is: when the pull request was up to date with main, the push that follows its
+  # merge has exactly the files the pull request was tested on. Ichnos (github.com/mmornati/ichnos)
+  # asks GitHub whether this commit is the merge of a pull request whose last commit has the same
+  # git tree and on which check, integration and console all succeeded (skipped does not count).
+  # If so they are not repeated. Nothing is stored, and any doubt or error means everything runs.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
+      actions: read # the jobs of the pull request's run
     outputs:
       integration: ${{ github.event_name != 'pull_request' || steps.filter.outputs.integration == 'true' }}
+      seen: ${{ steps.ichnos.outputs.seen == 'true' }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'push'
+        with:
+          persist-credentials: false
+      - uses: mmornati/ichnos@fe66df97b2d888089b74c23e9c4cfb41bcf5ec80 # main
+        id: ichnos
+        if: github.event_name == 'push'
+        with:
+          passed-in-pull-request: |
+            check
+            integration
+            console
       # On a pull request the action lists the files through the API: no checkout needed.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
@@ -49,6 +68,8 @@ jobs:
   # Always runs, and needs no database. Not filtered: the unit tests read files under docs/, and
   # the root lint also covers console/.
   check:
+    needs: changes
+    if: needs.changes.outputs.seen != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -71,7 +92,7 @@ jobs:
 
   integration:
     needs: changes
-    if: needs.changes.outputs.integration == 'true'
+    if: needs.changes.outputs.integration == 'true' && needs.changes.outputs.seen != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -103,6 +124,8 @@ jobs:
   # The optional operator console (console/): its own pnpm project, typechecked against Graft's schema
   # and tested against a database migrated by Graft's migrations.
   console:
+    needs: changes
+    if: needs.changes.outputs.seen != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -143,7 +166,8 @@ jobs:
         working-directory: console
 
   # The one check to require on main: a skipped job would otherwise leave a required check pending.
-  # The integration tests may be skipped only when the filter said they were not needed.
+  # The integration tests may be skipped only when the filter said they were not needed, and all
+  # three jobs only when the merged pull request already passed them on these exact files.
   ci-ok:
     needs: [changes, check, integration, console]
     if: always()
@@ -156,7 +180,13 @@ jobs:
           CONSOLE: ${{ needs.console.result }}
           INTEGRATION: ${{ needs.integration.result }}
           INTEGRATION_NEEDED: ${{ needs.changes.outputs.integration }}
+          SEEN: ${{ needs.changes.outputs.seen }}
         run: |
-          echo "changes=$CHANGES check=$CHECK console=$CONSOLE integration=$INTEGRATION needed=$INTEGRATION_NEEDED"
-          [ "$CHANGES" = success ] && [ "$CHECK" = success ] && [ "$CONSOLE" = success ] || exit 1
+          echo "changes=$CHANGES check=$CHECK console=$CONSOLE integration=$INTEGRATION needed=$INTEGRATION_NEEDED seen=$SEEN"
+          [ "$CHANGES" = success ] || exit 1
+          if [ "$SEEN" = true ]; then
+            [ "$CHECK" = skipped ] && [ "$CONSOLE" = skipped ] && [ "$INTEGRATION" = skipped ]
+            exit
+          fi
+          [ "$CHECK" = success ] && [ "$CONSOLE" = success ] || exit 1
           [ "$INTEGRATION" = success ] || { [ "$INTEGRATION" = skipped ] && [ "$INTEGRATION_NEEDED" = false ]; }
