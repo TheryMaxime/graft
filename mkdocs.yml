@@ -177,3 +177,7 @@ nav:
       - "Step 6: MCP server": phase-1/step-6-mcp-server.md
       - "Step 7: Security, pilots and gate": phase-1/step-7-security-pilots-gate.md
       - Human to-do: phase-1/HUMAN-TODO.md
+
+# Page views, counted without cookies on the author's server (see assets/hit.js).
+extra_javascript:
+  - assets/hit.js
