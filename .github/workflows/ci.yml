@@ -35,7 +35,7 @@ jobs:
         if: github.event_name == 'push'
         with:
           persist-credentials: false
-      - uses: mmornati/ichnos@fe66df97b2d888089b74c23e9c4cfb41bcf5ec80 # main
+      - uses: mmornati/ichnos@29cec8237b8281dab64fe3162daa7a7bf0e14c1e # main
         id: ichnos
         if: github.event_name == 'push'
         with:
