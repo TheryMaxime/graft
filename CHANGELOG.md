@@ -4,24 +4,49 @@ Graft's releases. Until both the Phase 0 and the Phase 1 gates pass on pilot dat
 
 ## Unreleased
 
+## v0.4.0 (2026-12-07): Team token chargeback
+
+Model spend can now be charged back to internal teams, month by month. The feature is off by default; with it off, Graft behaves as in `v0.3.0`.
+
+**Upgrading.** The server applies migration `0019` (empty billing tables) when it starts; run `pnpm db:migrate` first if you migrate in a separate step. To use the chargeback, set `GRAFT_BILLING=on` and `GRAFT_BILLING_ADMINS` on the server and every worker, and connect the console to Graft. The App needs no new permission or event.
+
 ### Added
 
 - Team token chargeback, off unless `GRAFT_BILLING=on`: every model call of an intent card is split equally across its repository's billing teams (or an Unattributed account) when it is recorded, at 1e-8 USD precision. Monthly UTC statements per team, repository and model, rounded to cents per line, close automatically (unpriced calls are listed with no cost and do not keep a month open), never change once closed, and take corrections in a later month; CSV and JSON export. The console's Billing tab lets repository admins attach their repositories and `GRAFT_BILLING_ADMINS` manage teams and statements. A ledger write failure never fails a card. `pnpm graft pilot purge` deletes an installation's billing rows. [Team chargeback](docs/features/team-token-chargeback.md)
+
+### Changed
+
+- Graft is now licensed under the [Apache License, Version 2.0](LICENSE). The repository gains a contributing guide, a code of conduct, issue and pull request templates and Dependabot updates, and each published image carries the license label. The policy lint workflow in the docs no longer asks for a token to read the Graft repository.
+- Risk: the fast model's first pass no longer sets the final class on its own. When the strong writer and the verifier both answered and both rate the change lower, the first pass is shown as `overruled` on the card and does not count. The rule-based floor is unchanged. [Intent cards](docs/features/intent-cards.md)
+
+### Fixed
+
+- A card no longer fails when a Copilot model alias answers with a model that has no price: the call is priced by the model that actually answered, and an unpriced answer is recorded as unpriced instead of aborting the card. [Model providers](docs/model-providers.md)
+
+## v0.3.0 (2026-11-09): Repository activation, OpenTelemetry
+
+**Upgrading.** The server now applies pending migrations when it starts, before it listens or starts the queue (here `0018`); workers still only check the schema. The App needs no new permission or event; older installations may need an organization owner to accept Members: read for organization access to the console.
+
+### Added
+
+- Repository activation, off unless `GRAFT_REPOSITORY_FILTER=on`: Graft handles only the repositories on an enabled list, checked when a webhook arrives, when a queued job runs, on MCP authentication and before any GitHub write. The console's Repositories tab lets repository admins search their repositories and enable or disable them (with a confirmation), through a signed server-to-server API; the console's database role stays read-only. Every change is kept in an audit history. [Repository activation](docs/console.md#repository-activation)
+- Console access for members of allowed organizations (`CONSOLE_ALLOWED_ORGANIZATIONS`), alongside the allowed users. [Console](docs/console.md#configuration)
 - OpenTelemetry plumbing, off by default: the server and the worker start with `--import ./dist/bin/otel.js`, which starts the SDK when `OTEL_EXPORTER_OTLP_ENDPOINT` is set and exports traces over OTLP (http/protobuf, http/json or gRPC), through an attribute allow-list that keeps URLs, query text and error messages out. Spans and metrics follow in the next releases. [Observability](docs/observability.md)
 - With telemetry on, incoming requests (except `/healthz` and `/readyz`), outgoing `fetch` calls (GitHub, model providers) and Postgres queries made inside a trace are traced, and every log line written while a span is active carries `trace_id`, `span_id` and `trace_flags`. [Observability](docs/observability.md#what-is-traced)
 - Graft's own spans: one per job run, continuing the trace of whatever queued it (a webhook and every job it causes form one trace), one per model call with the GenAI attributes (provider, models, token counts), one per GitHub API request named by its route template, the intent card and the per-PR change lock. [Observability](docs/observability.md#what-is-traced)
 - Metrics, sent with the traces (`OTEL_METRICS_EXPORTER=none` turns them off alone): job runs and durations, queue depth, webhook deliveries, intent and policy outcomes, intent cards and their cost, model call latency and tokens (GenAI conventions), GitHub requests and rate-limit headroom. Their attributes go through the same allow-list as spans. [Observability](docs/observability.md#metrics)
 - The console sends traces and metrics too, as `graft-console`, through its own preload (`node --import ./dist/otel.js dist/server.js`, in its image and Coolify compose) and the same allow-list. The observability guide gains an OpenObserve example. [Observability](docs/observability.md#the-console)
 
+## v0.2.3 (2026-11-06): No green verdict without CI
+
 ### Changed
 
-- Graft is now licensed under the [Apache License, Version 2.0](LICENSE). The repository gains a contributing guide, a code of conduct, issue and pull request templates and Dependabot updates, and each published image carries the license label. The policy lint workflow in the docs no longer asks for a token to read the Graft repository.
-- Risk: the fast model's first pass no longer sets the final class on its own. When the strong writer and the verifier both answered and both rate the change lower, the first pass is shown as `overruled` on the card and does not count. The rule-based floor is unchanged. [Intent cards](docs/features/intent-cards.md)
 - The documentation, the website and the videos catch up with `v0.2.x`: the sample comment in the README and on the website is the current one, the reviewer tour is rebuilt on a new offline run with a new chapter on the verdict, and the explainer no longer says Graft only reports or that only Anthropic receives data. The pilot onboarding guide now speaks of the configured model provider.
 
 ### Fixed
 
-- A card no longer fails when a Copilot model alias answers with a model that has no price: the call is priced by the model that actually answered, and an unpriced answer is recorded as unpriced instead of aborting the card. [Model providers](docs/model-providers.md)
+- The review summary no longer says "Safe to merge" or "Low risk" for a head with no passed CI check: with no checks at all, or only skipped or cancelled ones, a `trivial` or `logic` change now reads "Needs a normal review". A repository without CI never sees the green verdicts. [Safe to merge?](docs/features/review-summary.md#safe-to-merge)
+- The console respects the PostgreSQL `search_path` of its connection.
 
 ## v0.2.2 (2026-11-05): Gemini on Vertex AI
 
@@ -36,10 +61,6 @@ Graft's releases. Until both the Phase 0 and the Phase 1 gates pass on pilot dat
 - Release images: publishing a GitHub release pushes `ghcr.io/mmornati/graft` and `ghcr.io/mmornati/graft-console`, tagged with the release version. [Published images](docs/deploy/README.md#published-images)
 - A more visual review summary: the verdict in a colored GitHub alert box, five gates (intent, risk, CI, AI review, approvals) with status icons, a "Before you merge" list with an icon per kind of point, and the detailed answers folded under "Why this verdict". Every fold title carries an icon and a count. [Review summary](docs/features/review-summary.md)
 - `GRAFT_PUBLIC_URL`: when set, the gates are drawn as a status card image (light and dark), served by the server at `/summary-card/<signed token>.svg` without any database read. [Status card](docs/features/review-summary.md#the-status-card)
-
-### Fixed
-
-- The review summary no longer says "Safe to merge" or "Low risk" for a head with no passed CI check: with no checks at all, or only skipped or cancelled ones, a `trivial` or `logic` change now reads "Needs a normal review". A repository without CI never sees the green verdicts. [Safe to merge?](docs/features/review-summary.md#safe-to-merge)
 
 ## v0.2.0 (2026-11-02): Review summary, any model provider, operator console
 
