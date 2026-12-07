@@ -887,7 +887,7 @@ describe("review 1: spend, display time, retry notice", () => {
     expect(unpriced?.cost_usd).toBeNull();
   });
 
-  it("saves through a transaction and does not ledger a zero-token run", async () => {
+  it("does not ledger a zero-token run", async () => {
     const { ch, okResult } = await okAndUnavailable();
     const zero = {
       ...okResult,

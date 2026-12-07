@@ -925,7 +925,7 @@ describe("client-side refusal fallback", () => {
     expect(prefix).toMatch(/^Nonce: [0-9a-f]{16}\n/);
     expect(prefix).toContain("DIFF_CANARY");
     expect(
-      prefix.endsWith("</untrusted_data_" + /Nonce: ([0-9a-f]{16})/.exec(prefix)?.[1] + ">\n\n"),
+      prefix.endsWith(`</untrusted_data_${/Nonce: ([0-9a-f]{16})/.exec(prefix)?.[1]}>\n\n`),
     ).toBe(true);
     for (const c of ["TITLE_CANARY", "BODY_CANARY", "CONTEXT_CANARY", "intent_card"]) {
       expect(prefix, c).not.toContain(c);
