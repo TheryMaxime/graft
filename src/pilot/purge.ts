@@ -1,8 +1,9 @@
 /**
  * Offboarding (step 6, T11, D11): delete everything Graft holds for one installation, and write a
  * `pilot_purges` row (installation id, counts, time; no login) that outlives it. The application
- * tables are deleted by the foreign-key cascade from `installations`; `webhook_deliveries` (no FK)
- * and the pg-boss jobs (whose data holds webhook payloads) are deleted explicitly.
+ * tables are deleted by the foreign-key cascade from `installations`; `webhook_deliveries` (no FK),
+ * the chargeback ledger (no FK, so a membership change never rewrites it) and the pg-boss jobs
+ * (whose data holds webhook payloads) are deleted explicitly.
  */
 import { type RawBuilder, sql } from "kysely";
 import type { Db } from "../db/client.js";
@@ -11,8 +12,13 @@ import type { TABLE_NAMES } from "../db/schema.js";
 /**
  * `pilot_purges` records the purge itself. `service_state` holds server facts (the ceiling the
  * worker last published) and no installation data, so there is nothing of an installation in it.
+ * `billing_teams` and `billing_periods` are deployment-wide (team names an operator chose, closed
+ * months), not an installation's.
  */
-export type PurgedTable = Exclude<(typeof TABLE_NAMES)[number], "pilot_purges" | "service_state">;
+export type PurgedTable = Exclude<
+  (typeof TABLE_NAMES)[number],
+  "pilot_purges" | "service_state" | "billing_teams" | "billing_periods"
+>;
 
 const repos = (i: number) => sql`(select id from repositories where installation_id = ${i})`;
 const changes = (i: number) =>
@@ -70,6 +76,18 @@ export const OWNED_ROWS: Record<PurgedTable, (installationId: number) => RawBuil
   // Phase 1 step 6: MCP token hashes and the PRs `open_change` opened, through `repositories`.
   mcp_tokens: (i) => sql`select count(*) as n from mcp_tokens where repository_id in ${repos(i)}`,
   mcp_changes: (i) => sql`select count(*) as n from mcp_changes where repository_id in ${repos(i)}`,
+  // Team chargeback: memberships cascade from `repositories`; the ledger, its allocations,
+  // adjustments and closed statement lines carry the repository id and are deleted explicitly.
+  billing_team_repositories: (i) =>
+    sql`select count(*) as n from billing_team_repositories where repository_id in ${repos(i)}`,
+  billing_spend_calls: (i) =>
+    sql`select count(*) as n from billing_spend_calls where repository_id in ${repos(i)}`,
+  billing_spend_allocations: (i) =>
+    sql`select count(*) as n from billing_spend_allocations where spend_call_id in (select id from billing_spend_calls where repository_id in ${repos(i)})`,
+  billing_adjustments: (i) =>
+    sql`select count(*) as n from billing_adjustments where repository_id in ${repos(i)}`,
+  billing_statement_lines: (i) =>
+    sql`select count(*) as n from billing_statement_lines where repository_id in ${repos(i)}`,
 };
 
 export class PurgeRefused extends Error {
@@ -149,6 +167,11 @@ export async function purgeInstallation(
     await sql`delete from webhook_deliveries
       where installation_id = ${o.installationId}
          or repository_id in ${repos(o.installationId)}`.execute(tx);
+    // Allocations cascade from their call.
+    for (const table of ["billing_statement_lines", "billing_adjustments", "billing_spend_calls"]) {
+      await sql`delete from ${sql.table(table)}
+        where repository_id in ${repos(o.installationId)}`.execute(tx);
+    }
     if (hasBoss) {
       // The parent table holds every queue's rows (job_common and any per-queue partition).
       await sql`delete from ${sql.raw(quote(o.schema))}.job where ${jobWhere}`.execute(tx);

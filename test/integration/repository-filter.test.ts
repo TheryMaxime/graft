@@ -103,6 +103,129 @@ function call(action: string, body: object, opts: { time?: number; signature?: s
 }
 const enable = () => call("activation", { user: USER, repository: REPO, enabled: true });
 
+describe("team chargeback console routes", () => {
+  const TEAM = "00000000-0000-4000-8000-000000000001";
+  const billingOn = (admins = "operator") => {
+    t.deps.config = testConfig({
+      GRAFT_REPOSITORY_FILTER: "on",
+      GRAFT_CONSOLE_SECRET: SECRET,
+      GRAFT_BILLING: "on",
+      GRAFT_BILLING_ADMINS: admins,
+    });
+  };
+  const permissionRequests = () =>
+    requests.filter((request) => request.endsWith("/collaborators/operator/permission")).length;
+
+  it("I-BILL-C1 with GRAFT_BILLING off every billing route is 404 and the status says off", async () => {
+    expect((await call("billing/status", { user: USER })).json()).toEqual({
+      enabled: false,
+      admin: false,
+    });
+    for (const action of ["teams", "repositories", "statement", "create"]) {
+      const res = await call(`billing/${action}`, { user: USER, month: "2026-10", name: "x" });
+      expect(res.statusCode, action).toBe(404);
+    }
+  });
+
+  it("I-BILL-C2 team management, statements and adjustments are for GRAFT_BILLING_ADMINS only", async () => {
+    billingOn("someone-else");
+    expect((await call("billing/status", { user: USER })).json()).toEqual({
+      enabled: true,
+      admin: false,
+    });
+    expect((await call("billing/teams", { user: USER })).statusCode).toBe(200);
+    expect((await call("billing/create", { user: USER, name: "Platform" })).statusCode).toBe(403);
+    expect((await call("billing/statement", { user: USER, month: "2026-10" })).statusCode).toBe(
+      403,
+    );
+    expect(
+      (
+        await call("billing/adjustment", {
+          user: USER,
+          sourcePeriod: "2026-09",
+          sourceLineId: TEAM,
+          operationId: TEAM,
+          amountUsd: "1.00",
+          reason: "x",
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(await t.db.selectFrom("billing_teams").selectAll().execute()).toEqual([]);
+
+    billingOn("Operator");
+    expect((await call("billing/status", { user: USER })).json()).toMatchObject({ admin: true });
+    expect((await call("billing/create", { user: USER, name: "Platform" })).statusCode).toBe(200);
+    const statement = await call("billing/statement", { user: USER, month: "2026-10" });
+    expect(statement.json()).toMatchObject({ month: "2026-10", closedAt: null, lines: [] });
+  });
+
+  it("I-BILL-C3 attaching a repository needs live admin rights on it, whoever the user is", async () => {
+    billingOn();
+    const teamId = (await call("billing/create", { user: USER, name: "Platform" })).json()
+      .id as string;
+    admin = false;
+    const body = { user: USER, teamId, repositoryId: 2000001, attached: true };
+    expect((await call("billing/repository", body)).statusCode).toBe(403);
+    expect(await t.db.selectFrom("billing_team_repositories").selectAll().execute()).toEqual([]);
+    admin = true;
+    expect((await call("billing/repository", body)).statusCode).toBe(200);
+    expect((await call("billing/teams", { user: USER })).json()).toMatchObject([
+      { id: teamId, name: "Platform", repositories: [{ id: 2000001, fullName: REPO }] },
+    ]);
+  });
+
+  it("I-BILL-C4 the repository list pages permission checks and a change re-checks live", async () => {
+    billingOn();
+    await upsertRepositories(
+      t.db,
+      1000001,
+      Array.from({ length: 60 }, (_, index) => ({
+        id: 2001000 + index,
+        fullName: `graft-sandbox/repo-${index}`,
+        private: true,
+      })),
+      FIXED_NOW,
+    );
+    const first = await call("billing/repositories", { user: USER, after: 0 });
+    expect(first.json().repositories).toHaveLength(50);
+    expect(first.json().next).toBe(2001047);
+    const afterFirst = permissionRequests();
+    expect(afterFirst).toBe(50);
+
+    admin = false;
+    const denied = await call("billing/repository", {
+      user: USER,
+      teamId: TEAM,
+      repositoryId: 2001000,
+      attached: true,
+    });
+    expect(denied.statusCode).toBe(403);
+    // The cached "admin" answer was not used.
+    expect(permissionRequests()).toBe(afterFirst + 1);
+    admin = true;
+
+    const second = await call("billing/repositories", { user: USER, after: first.json().next });
+    expect(second.json().repositories).toHaveLength(12);
+    expect(second.json().next).toBeNull();
+    // The first page again comes from the 30-second cache, except the repository whose entry the
+    // live check dropped.
+    await call("billing/repositories", { user: USER, after: 0 });
+    expect(permissionRequests()).toBe(afterFirst + 1 + 12 + 1);
+  });
+
+  it("I-BILL-C5 with no active installation the identity check refuses (no App-JWT fallback)", async () => {
+    billingOn();
+    await t.db
+      .updateTable("installations")
+      .set({ deleted_at: FIXED_NOW })
+      .where("id", "=", 1000001)
+      .execute();
+    expect((await call("billing/statement", { user: USER, month: "2026-10" })).statusCode).toBe(
+      403,
+    );
+  });
+});
+
 describe("repository activation", () => {
   it("matches allowed installation accounts case-insensitively", async () => {
     t.deps.config = testConfig({

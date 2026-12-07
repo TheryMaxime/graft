@@ -443,6 +443,61 @@ async function seedEverything(o: { id: number; repo: number; login: string; seq:
     returning id`.execute(t.db);
   await sql`insert into mcp_changes (repository_id, token_id, pr_number, head_sha)
     values (${o.repo}, ${token.rows[0]?.id}, 7, ${head})`.execute(t.db);
+  // Team chargeback: a membership, one ledger call with its allocation, an adjustment and a closed
+  // statement line, all for this repository. Teams and closed months are deployment-wide.
+  const team = await t.db
+    .insertInto("billing_teams")
+    .values({ name: `Team ${o.seq}`, created_by: "operator" })
+    .returning(["id", "name"])
+    .executeTakeFirstOrThrow();
+  await t.db
+    .insertInto("billing_team_repositories")
+    .values({ team_id: team.id, repository_id: o.repo, created_by: "operator" })
+    .execute();
+  const usage = {
+    input_tokens: 20,
+    output_tokens: 5,
+    cache_read_tokens: 0,
+    cache_write_tokens: 0,
+    cost_usd: "0.01",
+  };
+  const source = { repository_id: o.repo, repository_name: `${o.login}/svc`, model: "test-model" };
+  const call = await t.db
+    .insertInto("billing_spend_calls")
+    .values({ ...source, ...usage, change_id: change, spent_at: ago(DAY) })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await t.db
+    .insertInto("billing_spend_allocations")
+    .values({ ...usage, spend_call_id: call.id, team_id: team.id, team_name: team.name })
+    .execute();
+  await sql`insert into billing_periods (period_start, closed_at, closed_by)
+    values ('2026-01-01', now(), 'system') on conflict do nothing`.execute(t.db);
+  await t.db
+    .insertInto("billing_statement_lines")
+    .values({
+      ...source,
+      ...usage,
+      team_id: team.id,
+      team_name: team.name,
+      period_start: "2026-01-01",
+      line_type: "usage",
+      calls: 1,
+      unpriced_calls: 0,
+    })
+    .execute();
+  await t.db
+    .insertInto("billing_adjustments")
+    .values({
+      ...source,
+      team_id: team.id,
+      team_name: team.name,
+      cost_usd: "-0.01",
+      period_start: "2026-02-01",
+      reason: "Provider credit",
+      created_by: "operator",
+    })
+    .execute();
   await addDelivery(t.db, {
     id: `dl-inst-${o.seq}`,
     installationId: o.id,
@@ -564,6 +619,21 @@ async function countsFor(id: number, repo: number): Promise<Record<string, numbe
     ci_results: await n(sql`select count(*) as n from ci_results where repository_id = ${repo}`),
     mcp_tokens: await n(sql`select count(*) as n from mcp_tokens where repository_id = ${repo}`),
     mcp_changes: await n(sql`select count(*) as n from mcp_changes where repository_id = ${repo}`),
+    billing_team_repositories: await n(
+      sql`select count(*) as n from billing_team_repositories where repository_id = ${repo}`,
+    ),
+    billing_spend_calls: await n(
+      sql`select count(*) as n from billing_spend_calls where repository_id = ${repo}`,
+    ),
+    billing_spend_allocations: await n(
+      sql`select count(*) as n from billing_spend_allocations a join billing_spend_calls c on c.id = a.spend_call_id where c.repository_id = ${repo}`,
+    ),
+    billing_adjustments: await n(
+      sql`select count(*) as n from billing_adjustments where repository_id = ${repo}`,
+    ),
+    billing_statement_lines: await n(
+      sql`select count(*) as n from billing_statement_lines where repository_id = ${repo}`,
+    ),
     pgboss_jobs: await n(
       sql`select count(*) as n from pgboss.job where data->>'installationId' = ${String(id)} or data->'payload'->'installation'->>'id' = ${String(id)}`,
     ),
@@ -619,9 +689,9 @@ describe("pilot purge", () => {
     expect(JSON.stringify(purges[0])).not.toContain(A.login);
   });
 
-  it("I-PURGE-2 every table of TABLE_NAMES except pilot_purges and service_state has a purge entry; a table without one is caught", async () => {
+  it("I-PURGE-2 every table of TABLE_NAMES except pilot_purges, service_state and the deployment-wide billing tables has a purge entry; a table without one is caught", async () => {
     const covered = Object.keys(OWNED_ROWS);
-    const exempt = ["pilot_purges", "service_state"];
+    const exempt = ["pilot_purges", "service_state", "billing_teams", "billing_periods"];
     const missing = (names: readonly string[]) =>
       names.filter((n) => !exempt.includes(n) && !covered.includes(n));
     expect(missing(TABLE_NAMES)).toEqual([]);
@@ -982,13 +1052,13 @@ describe("operations CLI", () => {
 
     // One migration behind: every command stops with the same instruction.
     const down = await migrateDownOne(t.db);
-    expect(down).toEqual(["0018_repository_filter"]);
+    expect(down).toEqual(["0019_team_chargeback"]);
     try {
       err = "";
       expect(await opsMain(["pilot", "doctor", "--installation", "1"], io, deps())).toBe(2);
       expect(err).toBe("run pnpm db:migrate\n");
     } finally {
-      expect(await migrateToLatest(t.db)).toEqual(["0018_repository_filter"]);
+      expect(await migrateToLatest(t.db)).toEqual(["0019_team_chargeback"]);
     }
   });
 });

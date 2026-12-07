@@ -887,6 +887,42 @@ describe("review 1: spend, display time, retry notice", () => {
     expect(unpriced?.cost_usd).toBeNull();
   });
 
+  it("I-INT-24b with GRAFT_BILLING on, each model call also lands in the chargeback ledger; off, none", async () => {
+    const config = t.deps.config;
+    try {
+      expect(await runJob()).toBe("published");
+      expect(await t.db.selectFrom("billing_spend_calls").selectAll().execute()).toEqual([]);
+
+      await truncateAll(t.db);
+      await seedWorld(t.db);
+      t.deps.config = { ...config, billing: true };
+      expect(await runJob()).toBe("published");
+      const calls = await t.db.selectFrom("billing_spend_calls").selectAll().execute();
+      expect(calls).toHaveLength(2);
+      expect(calls.reduce((s, c) => s + Number(c.cost_usd), 0)).toBeCloseTo(0.006, 8);
+      expect(calls.every((c) => c.price_version?.startsWith("sha256:"))).toBe(true);
+      // The budget ledger keeps one row per run.
+      expect(await t.db.selectFrom("intent_spend").selectAll().execute()).toHaveLength(1);
+    } finally {
+      t.deps.config = config;
+    }
+  });
+
+  it("I-INT-24c a chargeback ledger failure is logged and the card is still published", async () => {
+    const config = t.deps.config;
+    t.deps.config = { ...config, billing: true };
+    await sql`alter table billing_spend_calls rename to billing_spend_calls_away`.execute(t.db);
+    try {
+      expect(await runJob()).toBe("published");
+      expect(await cards()).toHaveLength(1);
+      expect(logged).toContain("billing ledger write failed");
+      expect(await t.db.selectFrom("intent_spend").selectAll().execute()).toHaveLength(1);
+    } finally {
+      await sql`alter table billing_spend_calls_away rename to billing_spend_calls`.execute(t.db);
+      t.deps.config = config;
+    }
+  });
+
   it("does not ledger a zero-token run", async () => {
     const { ch, okResult } = await okAndUnavailable();
     const zero = {

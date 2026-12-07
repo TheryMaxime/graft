@@ -16,6 +16,55 @@ export interface Me {
   login: string;
   auth: "github" | "none";
   repositoryManagement?: boolean;
+  /** Team chargeback, when Graft has GRAFT_BILLING=on; `admin`: listed in GRAFT_BILLING_ADMINS. */
+  billing?: { admin: boolean };
+}
+
+export interface BillingTeam {
+  id: string;
+  name: string;
+  archivedAt: string | null;
+  repositories: { id: number; fullName: string }[];
+}
+
+export interface BillingRepository {
+  id: number;
+  fullName: string;
+  canAdmin: boolean;
+}
+
+export interface BillingRepositoriesPage {
+  after: number;
+  repositories: BillingRepository[];
+  next: number | null;
+}
+
+export interface BillingStatementLine {
+  id: string;
+  teamId: string | null;
+  teamName: string;
+  repositoryId: number;
+  repositoryName: string;
+  model: string;
+  lineType: "usage" | "adjustment";
+  description: string | null;
+  calls: number;
+  unpricedCalls: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  costUsd: string | null;
+  sourcePeriod: string | null;
+  sourceLineId: string | null;
+  sourceCallId: string | null;
+}
+
+export interface BillingStatement {
+  month: string;
+  closedAt: string | null;
+  closedBy: string | null;
+  lines: BillingStatementLine[];
 }
 
 export interface DaySummary {

@@ -1,4 +1,4 @@
-import { costAt, priceFor } from "./pricing.js";
+import { costAt, type Price, priceFor } from "./pricing.js";
 import { type LlmProvider, splitModelRef } from "./registry.js";
 import {
   FULL_CAPABILITIES,
@@ -16,14 +16,23 @@ import {
 export function registryCostOf(
   providers: readonly LlmProvider[],
 ): (usage: LlmUsage, ref: string) => number | null {
-  const byId = new Map(providers.map((p) => [p.id, p]));
+  const priceOf = registryPriceOf(providers);
   return (usage, ref) => {
+    const price = priceOf(ref);
+    return price ? costAt(usage, price) : null;
+  };
+}
+
+/** The price entry `registryCostOf` uses for a provider-qualified model; null when unpriced. */
+export function registryPriceOf(providers: readonly LlmProvider[]): (ref: string) => Price | null {
+  const byId = new Map(providers.map((p) => [p.id, p]));
+  return (ref) => {
     const split = splitModelRef(ref);
     const p = split ? byId.get(split.provider) : undefined;
     if (!split || !p) return null;
-    const price =
-      priceFor(split.model, p.prices) ?? (p.kind === "anthropic" ? priceFor(split.model) : null);
-    return price ? costAt(usage, price) : null;
+    return (
+      priceFor(split.model, p.prices) ?? (p.kind === "anthropic" ? priceFor(split.model) : null)
+    );
   };
 }
 
@@ -45,6 +54,7 @@ export interface RoutedProvider {
 export function createRouterLlm(routes: readonly RoutedProvider[]): LlmClient {
   const byId = new Map(routes.map((r) => [r.provider.id, r]));
   const costOf = registryCostOf(routes.map((r) => r.provider));
+  const priceOf = registryPriceOf(routes.map((r) => r.provider));
   const route = (
     ref: string,
     installationId: number | undefined,
@@ -79,5 +89,6 @@ export function createRouterLlm(routes: readonly RoutedProvider[]): LlmClient {
       return r.client.capabilities?.(model) ?? r.provider.capabilities ?? FULL_CAPABILITIES;
     },
     costOf,
+    priceOf,
   };
 }
