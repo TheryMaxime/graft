@@ -1,6 +1,6 @@
 {
   "name": "graft",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Intent review and policy checks for pull requests written by coding agents.",
   "license": "Apache-2.0",

@@ -114,6 +114,8 @@ not_in_nav: |
   /phase-0/reviews/
   /phase-1/reviews/
   /e2e/reviews/
+  /specs/spec-team-token-chargeback/cost-ledger.md
+  /specs/spec-team-token-chargeback/failure-modes.md
 
 nav:
   - Home: README.md
@@ -142,6 +144,7 @@ nav:
     - Modes: features/modes.md
     - Post-merge guard: features/guard.md
     - MCP server: features/mcp.md
+    - Team token chargeback: features/team-token-chargeback.md
   - Operate:
     - Operator console: console.md
     - Observability (OpenTelemetry): observability.md
@@ -158,6 +161,7 @@ nav:
     - MVP spec: spec/mvp-spec.md
     - Development plan: plan/development-plan.md
     - LLM provider expansion: plan/llm-provider-expansion.md
+    - Team chargeback spec: specs/spec-team-token-chargeback/SPEC.md
     - Phase 0:
       - phase-0/README.md
       - "Step 1: Base setup": phase-0/step-1-base-setup.md

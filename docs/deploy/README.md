@@ -28,8 +28,8 @@ The optional [operator console](../console.md) is not part of this image: it has
 Publishing a GitHub release builds both images and pushes them to the GitHub Container Registry, tagged with the release version. There is no `latest` tag: pin a version.
 
 ```sh
-docker pull ghcr.io/mmornati/graft:v0.2.2
-docker pull ghcr.io/mmornati/graft-console:v0.2.2
+docker pull ghcr.io/mmornati/graft:v0.4.0
+docker pull ghcr.io/mmornati/graft-console:v0.4.0
 ```
 
 The [Fly.io](fly.md) and [Coolify](coolify.md) guides build from source by default, which also works for a fork. Check the [changelog](../../CHANGELOG.md) before moving to a new version, and run the migrations first.

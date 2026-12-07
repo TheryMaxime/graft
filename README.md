@@ -250,6 +250,9 @@ The Phase 1 reviews are in [docs/phase-1/reviews](docs/phase-1/reviews). Real Gi
 | `v0.2.0` | The [review summary](docs/features/review-summary.md), any [model provider](docs/model-providers.md) through a server-side registry, the read-only [operator console](docs/console.md), `report.language` and `report.ai_reviews` in `graft.yaml`, and `GRAFT_ALLOWED_ACCOUNTS` for an App installed on several accounts. |
 | `v0.2.1` | A more visual summary with an optional [status card](docs/features/review-summary.md#the-status-card), and [published container images](docs/deploy/README.md#published-images). |
 | `v0.2.2` | [Gemini on Vertex AI](docs/model-providers.md#gemini-on-vertex-ai-with-adc) with Application Default Credentials. |
+| `v0.2.3` | No "Safe to merge" or "Low risk" for a head without a passed CI check. |
+| `v0.3.0` | [Repository activation](docs/console.md#repository-activation) from the console, organization access to the console, migrations applied when the server starts, and [OpenTelemetry](docs/observability.md) traces and metrics. |
+| `v0.4.0` | Opt-in [team token chargeback](docs/features/team-token-chargeback.md): model spend split across billing teams, with monthly statements, corrections and exports. Graft is now licensed under Apache-2.0. |
 
 Details: [CHANGELOG](CHANGELOG.md).
 
