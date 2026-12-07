@@ -78,5 +78,6 @@ export function tracedLlm(client: LlmClient, provider: { kind: string; id?: stri
   }
   if (client.capabilities) traced.capabilities = client.capabilities.bind(client);
   if (client.costOf) traced.costOf = client.costOf.bind(client);
+  if (client.priceOf) traced.priceOf = client.priceOf.bind(client);
   return traced;
 }

@@ -11,6 +11,7 @@ import { PermanentJobError } from "../../queue/errors.js";
 import { defineJob } from "../../queue/job.js";
 import { recordCard, recordOutcome } from "../../telemetry/metrics.js";
 import { annotate, withSpan } from "../../telemetry/tracing.js";
+import { recordGenerationSpend } from "../billing/record.js";
 import { type Change, getChange, type LivePull, upsertChangeFromPull } from "../changes/index.js";
 import { ensureRepository, getActiveInstallation } from "../installations/index.js";
 import { computeProvenance, fetchPrCommits } from "../provenance/index.js";
@@ -360,6 +361,14 @@ export async function generateIntent(data: GenerateData, ctx: JobContext): Promi
         },
       );
     }
+    // Chargeback (GRAFT_BILLING=on) before the save: a failed save is retried, and the retry's
+    // calls are new spend. Never fatal.
+    await recordGenerationSpend(ctx, {
+      calls: result.spendCalls,
+      repositoryId: data.repositoryId,
+      repositoryName: `${data.owner}/${data.repo}`,
+      changeId: change.id,
+    });
     card = await saveCard(ctx.db, {
       changeId: change.id,
       headSha: pull.head.sha,

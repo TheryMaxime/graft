@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { Logger } from "../core/logger.js";
 import { type AnthropicFederation, FederationError, federatedCredentials } from "./federation.js";
+import { priceFor } from "./pricing.js";
 import {
   FULL_CAPABILITIES,
   type LlmCapabilities,
@@ -132,6 +133,7 @@ export function createAnthropicLlm(o: AnthropicLlmOptions): LlmClient {
   return {
     serverRefusalFallback,
     capabilities: () => caps,
+    priceOf: (model: string) => priceFor(model),
     async complete(req: LlmRequest): Promise<LlmResult> {
       const started = Date.now();
       const finish = (

@@ -276,6 +276,9 @@ const EnvSchema = z.object({
   GRAFT_REPOSITORY_FILTER: withDefault(onOff, "off"),
   GRAFT_CONSOLE_SECRET: opt(z.string().min(32, "must be at least 32 characters")),
   GRAFT_UNINSTALL_UNLISTED: withDefault(onOff, "off"),
+  GRAFT_BILLING: withDefault(onOff, "off"),
+  GRAFT_BILLING_CLOSE_CRON: withDefault(cronOrOff, "5 0 * * *"),
+  GRAFT_BILLING_ADMINS: withDefault(loginList, ""),
 });
 
 export interface Config {
@@ -414,6 +417,12 @@ export interface Config {
   readonly consoleSecret: string | null;
   /** Uninstall the App when an account outside `allowedAccounts` installs it. */
   readonly uninstallUnlisted: boolean;
+  /** Internal team chargeback: per-call ledger, monthly statements, console Billing page. */
+  readonly billing: boolean;
+  /** When the month-close sweep runs (UTC); null: never. Only scheduled with `billing` on. */
+  readonly billingCloseCron: string | null;
+  /** Lowercased console logins that may manage teams, read statements and add adjustments. */
+  readonly billingAdmins: readonly string[];
 }
 
 /**
@@ -592,5 +601,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     repositoryFilter: d.GRAFT_REPOSITORY_FILTER,
     consoleSecret: d.GRAFT_CONSOLE_SECRET ?? null,
     uninstallUnlisted: d.GRAFT_UNINSTALL_UNLISTED,
+    billing: d.GRAFT_BILLING,
+    billingCloseCron: d.GRAFT_BILLING_CLOSE_CRON,
+    billingAdmins: Object.freeze([...d.GRAFT_BILLING_ADMINS]),
   });
 }

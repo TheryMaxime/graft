@@ -431,6 +431,8 @@ describe("daily rollup", () => {
         modeApplyCron: null,
         permissionsRefreshCron: null,
         guardPruneCron: null,
+        billing: false,
+        billingCloseCron: null,
       });
       await queue.stop();
       await sql`delete from pgboss.job where name in (${metricsRollupJob.name}, ${feedbackSweepJob.name})`.execute(

@@ -376,6 +376,8 @@ export async function createLiveEnv(
         modeApplyCron: null,
         permissionsRefreshCron: null,
         guardPruneCron: null,
+        billing: false,
+        billingCloseCron: null,
       });
       await server.close();
       await t.deps.queue.stop();
